@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARTIRYPASS v0.001</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --green: #33ff33;
+    --green-dim: #1e5c1e;
+    --green-mid: #2a7a2a;
+    --green-bright: #66ff66;
+    --bg: #080c08;
+    --surface: #040804;
+    --border: #1a2e1a;
+    --border-mid: #1a3a1a;
+    --orange: #ff9900;
+    --red: #ff3333;
+    --cyan: #00ffcc;
+    --blue: #33aaff;
+    --mono: 'Share Tech Mono', monospace;
+  }
+
+  html, body {
+    height: 100%;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+  }
+
+  body {
+    padding: 0;
+    margin: 0;
+  }
+
+  .scanline-overlay {
+    pointer-events: none;
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 3px,
+      rgba(0,0,0,0.07) 3px,
+      rgba(0,0,0,0.07) 4px
+    );
+    z-index: 999;
+  }
+
+  .term-window {
+    width: 100vw;
+    height: 100vh;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    color: var(--green);
+    font-family: var(--mono);
+    overflow: hidden;
+  }
+
+  .term-titlebar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  .wm-dots { display: flex; gap: 7px; }
+  .wm-dot {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    cursor: default;
+  }
+  .dot-r { background: #3a0808; border: 1px solid #5a1010; }
+  .dot-y { background: #3a3000; border: 1px solid #5a4800; }
+  .dot-g { background: #0a3a0a; border: 1px solid #185a18; }
+
+  .title-text {
+    font-size: 11px;
+    letter-spacing: 4px;
+    color: var(--green-dim);
+    text-transform: uppercase;
+    margin: 0 auto;
+  }
+
+  .title-ver {
+    font-size: 10px;
+    color: #143014;
+    letter-spacing: 2px;
+  }
+
+  .term-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 22px 12px;
+    display: flex;
+    flex-direction: column;
+    caret-color: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--green-dim) transparent;
+  }
+
+  .term-body::-webkit-scrollbar { width: 4px; }
+  .term-body::-webkit-scrollbar-thumb { background: var(--green-dim); border-radius: 2px; }
+  .term-body::-webkit-scrollbar-track { background: transparent; }
+
+  .ascii-logo {
+    font-size: 7.5px;
+    line-height: 1.15;
+    letter-spacing: 0;
+    white-space: pre;
+    color: #1aff1a;
+    margin-bottom: 16px;
+    font-family: var(--mono);
+    animation: fadeIn 0.4s ease;
+  }
+
+  @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+
+  .boot-line {
+    font-size: 13px;
+    line-height: 1.9;
+    white-space: pre;
+  }
+
+  .c-ok    { color: var(--green); }
+  .c-dim   { color: var(--green-dim); }
+  .c-mid   { color: var(--green-mid); }
+  .c-bright{ color: var(--green-bright); }
+  .c-warn  { color: var(--orange); }
+  .c-err   { color: var(--red); }
+  .c-cyan  { color: var(--cyan); }
+  .c-blue  { color: var(--blue); }
+
+  .separator {
+    border: none;
+    border-top: 1px solid var(--border-mid);
+    margin: 12px 0;
+  }
+
+  #history { display: flex; flex-direction: column; gap: 0; }
+
+  .out-block {
+    font-size: 13px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 2px 0 6px;
+  }
+
+  .prompt-row {
+    display: flex;
+    align-items: center;
+    font-size: 13px;
+    margin-top: 4px;
+    flex-wrap: nowrap;
+  }
+
+  .prompt-sym  { color: var(--green); }
+  .prompt-at   { color: var(--green-dim); }
+  .prompt-host { color: var(--green-mid); }
+  .prompt-gt   { color: var(--green); margin-right: 4px; }
+
+  #cmd-input {
+    background: none;
+    border: none;
+    outline: none;
+    color: var(--green);
+    font-family: var(--mono);
+    font-size: 13px;
+    flex: 1;
+    caret-color: transparent;
+    min-width: 40px;
+  }
+
+  .scan-wrap { margin: 6px 0 2px; }
+  .scan-bar {
+    height: 4px;
+    background: var(--border-mid);
+    border-radius: 2px;
+    width: 100%;
+    overflow: hidden;
+  }
+  .scan-fill {
+    height: 4px;
+    background: var(--green);
+    border-radius: 2px;
+    width: 0%;
+    transition: width 0.07s linear;
+  }
+  .scan-pct {
+    font-size: 11px;
+    color: var(--green-dim);
+    margin-top: 3px;
+  }
+
+  .help-table { border-collapse: collapse; width: 100%; }
+  .help-table td { padding: 3px 14px 3px 0; vertical-align: top; font-size: 13px; }
+  .help-table td:first-child { color: var(--green-bright); min-width: 160px; }
+  .help-table td:last-child  { color: var(--green-dim); }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  @media (max-width: 600px) {
+    .ascii-logo { font-size: 4.5px; }
+    .term-body { padding: 12px 14px 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="scanline-overlay"></div>
+<div class="term-window" id="term">
+  <div class="term-titlebar">
+    <div class="wm-dots">
+      <div class="wm-dot dot-r"></div>
+      <div class="wm-dot dot-y"></div>
+      <div class="wm-dot dot-g"></div>
+    </div>
+    <div class="title-text">ARTIRYPASS TERMINAL</div>
+    <div class="title-ver">V 0.001</div>
+  </div>
+
+  <div class="term-body" id="tbody">
+    <pre class="ascii-logo" id="logo"></pre>
+    <div id="boot-area"></div>
+    <div id="cmd-area" style="display:none;">
+      <hr class="separator">
+      <div id="history"></div>
+      <div class="prompt-row" id="input-row">
+        <span class="prompt-sym">root</span><span class="prompt-at">@</span><span class="prompt-host">artirypass</span><span class="prompt-gt">:~$&nbsp;</span>
+        <input id="cmd-input" autocomplete="off" autocorrect="off" spellcheck="false" autofocus />
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const LOGO = ` █████╗ ██████╗ ████████╗██╗██████╗ ██╗   ██╗██████╗  █████╗ ███████╗███████╗
+██╔══██╗██╔══██╗╚══██╔══╝██║██╔══██╗╚██╗ ██╔╝██╔══██╗██╔══██╗██╔════╝██╔════╝
+███████║██████╔╝   ██║   ██║██████╔╝ ╚████╔╝ ██████╔╝███████║███████╗███████╗
+██╔══██║██╔══██╗   ██║   ██║██╔══██╗  ╚██╔╝  ██╔═══╝ ██╔══██║╚════██║╚════██║
+██║  ██║██║  ██║   ██║   ██║██████╔╝   ██║   ██║     ██║  ██║███████║███████║
+╚═╝  ╚═╝╚═╝  ╚═╝   ╚═╝   ╚═╝╚═════╝    ╚═╝   ╚═╝     ╚═╝  ╚═╝╚══════╝╚══════╝`;
+
+const BOOT_LINES = [
+  { t: 0,    c: 'dim',    s: 'BIOS v2.7.1 — ARTIRYPASS SYSTEMS INC.' },
+  { t: 220,  c: 'dim',    s: 'Checking memory banks .................. [512MB OK]' },
+  { t: 460,  c: 'dim',    s: 'Loading kernel modules ................. [OK]' },
+  { t: 700,  c: 'ok',     s: 'Network interface eth0 ................. [BOUND]' },
+  { t: 920,  c: 'dim',    s: 'Mounting filesystems ................... [OK]' },
+  { t: 1140, c: 'ok',     s: 'Cryptographic engine ................... [READY]' },
+  { t: 1360, c: 'warn',   s: 'WARNING: running as root — proceed with caution' },
+  { t: 1640, c: 'dim',    s: 'Starting ARTIRYPASS daemon ............. [OK]' },
+  { t: 1920, c: 'bright', s: '' },
+  { t: 1980, c: 'bright', s: '  Type  help  for available commands.' },
+  { t: 2140, c: 'bright', s: '' },
+];
+
+const FAKE_IPS = () => Array.from({ length: 14 }, (_, i) => {
+  const ip = `192.168.${Math.floor(Math.random() * 4)}.${2 + i * 9 + Math.floor(Math.random() * 6)}`;
+  const open = [22, 80, 443, 3306, 8080, 8443, 27017, 5432].filter(() => Math.random() > 0.62);
+  const status = Math.random() > 0.18 ? 'UP' : 'DOWN';
+  return { ip, status, open };
+});
+
+const FAKE_UPDATES = [
+  { name: 'artirypass-core',   cur: 'v0.001', latest: 'v0.001', upd: false },
+  { name: 'net-scanner',       cur: 'v1.2.4', latest: 'v1.2.4', upd: false },
+  { name: 'crypto-engine',     cur: 'v3.0.1', latest: 'v3.1.0', upd: true  },
+  { name: 'fs-util',           cur: 'v0.8.7', latest: 'v0.9.1', upd: true  },
+  { name: 'log-daemon',        cur: 'v2.1.0', latest: 'v2.1.0', upd: false },
+  { name: 'auth-module',       cur: 'v1.5.2', latest: 'v1.5.2', upd: false },
+];
+
+function h(cls, text) {
+  return `<span class="c-${cls}">${esc(text)}</span>`;
+}
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+function scroll() {
+  const tb = document.getElementById('tbody');
+  tb.scrollTop = tb.scrollHeight;
+}
+
+function printOut(html) {
+  const hist = document.getElementById('history');
+  const d = document.createElement('div');
+  d.className = 'out-block';
+  d.innerHTML = html;
+  hist.appendChild(d);
+  scroll();
+  return d;
+}
+
+function typeLogo() {
+  return new Promise(res => {
+    const el = document.getElementById('logo');
+    const chars = LOGO.split('');
+    let i = 0;
+    const iv = setInterval(() => {
+      el.textContent += chars[i++];
+      if (i >= chars.length) { clearInterval(iv); res(); }
+    }, 0.8);
+  });
+}
+
+function showBoot() {
+  return new Promise(res => {
+    const ba = document.getElementById('boot-area');
+    let done = 0;
+    BOOT_LINES.forEach(({ t, c, s }) => {
+      setTimeout(() => {
+        const ln = document.createElement('div');
+        ln.className = 'boot-line';
+        const cls = c === 'ok' ? 'c-ok' : c === 'warn' ? 'c-warn' : c === 'bright' ? 'c-bright' : 'c-dim';
+        ln.innerHTML = `<span class="${cls}">${esc(s)}</span>`;
+        ba.appendChild(ln);
+        scroll();
+        if (++done === BOOT_LINES.length) setTimeout(res, 300);
+      }, t);
+    });
+  });
+}
+
+async function scanNetwork() {
+  printOut(h('cyan', '[SCANNETWORK] initiating subnet scan on 192.168.0.0/24...'));
+
+  const wrap = document.createElement('div');
+  wrap.className = 'scan-wrap';
+  wrap.innerHTML = '<div class="scan-bar"><div class="scan-fill" id="sfill"></div></div><div class="scan-pct" id="spct">0%&nbsp;&nbsp;scanning...</div>';
+  document.getElementById('history').appendChild(wrap);
+  scroll();
+
+  await new Promise(res => {
+    let pct = 0;
+    const iv = setInterval(() => {
+      pct += Math.floor(Math.random() * 5) + 1;
+      if (pct > 100) pct = 100;
+      const fill = document.getElementById('sfill');
+      const spct = document.getElementById('spct');
+      if (fill) fill.style.width = pct + '%';
+      if (spct) spct.textContent = pct + '%  scanning...';
+      if (pct >= 100) {
+        clearInterval(iv);
+        if (spct) spct.textContent = '100%  scan complete.';
+        res();
+      }
+    }, 55);
+  });
+
+  const hosts = FAKE_IPS();
+  let html = '\n' + h('bright', 'HOST              STATUS    OPEN PORTS') + '\n';
+  html += h('dim', '─'.repeat(54)) + '\n';
+  hosts.forEach(host => {
+    const st = host.status === 'UP'
+      ? `<span class="c-cyan">UP  </span>`
+      : `<span class="c-err">DOWN</span>`;
+    const ports = host.open.length
+      ? `<span class="c-warn">${esc(host.open.join(', '))}</span>`
+      : `<span class="c-dim">none</span>`;
+    html += h('ok', host.ip.padEnd(18)) + st + '      ' + ports + '\n';
+  });
+  const up = hosts.filter(x => x.status === 'UP').length;
+  html += '\n' + h('dim', '─'.repeat(54)) + '\n';
+  html += h('bright', `scan complete — ${up}/${hosts.length} hosts reachable`);
+  printOut(html);
+}
+
+async function checkUpdates() {
+  printOut(h('cyan', '[UPDATE] querying package registry...'));
+  await delay(500);
+
+  let html = '\n' + h('bright', 'PACKAGE              CURRENT   LATEST    STATUS') + '\n';
+  html += h('dim', '─'.repeat(60)) + '\n';
+  FAKE_UPDATES.forEach(pkg => {
+    const name = pkg.name.padEnd(21);
+    const cur  = pkg.cur.padEnd(10);
+    const lat  = pkg.latest.padEnd(10);
+    const status = pkg.upd
+      ? `<span class="c-warn">UPDATE AVAILABLE</span>`
+      : `<span class="c-dim">up to date      </span>`;
+    html += h('dim', name + cur + lat) + status + '\n';
+  });
+  html += '\n' + h('bright', '2 updates available — run  update --apply  to install');
+  printOut(html);
+}
+
+async function handleCmd(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return;
+
+  const hist = document.getElementById('history');
+  const echoRow = document.createElement('div');
+  echoRow.className = 'out-block';
+  echoRow.innerHTML = h('dim', 'root@artirypass:~$ ') + h('ok', trimmed);
+  hist.appendChild(echoRow);
+  scroll();
+
+  const parts = trimmed.toLowerCase().split(/\s+/);
+  const cmd   = parts[0];
+  const args  = parts.slice(1);
+
+  if (cmd === 'help') {
+    printOut(`<table class="help-table">
+<tr><td>scannetwork</td><td>scan local subnet for active hosts &amp; open ports</td></tr>
+<tr><td>update</td><td>check for system / package updates</td></tr>
+<tr><td>whoami</td><td>display current user context</td></tr>
+<tr><td>ifconfig</td><td>show network interface info</td></tr>
+<tr><td>ps</td><td>list running processes</td></tr>
+<tr><td>uptime</td><td>system uptime &amp; load</td></tr>
+<tr><td>ls</td><td>list directory contents</td></tr>
+<tr><td>cat [file]</td><td>read a file</td></tr>
+<tr><td>ping [host]</td><td>ping a host</td></tr>
+<tr><td>netstat</td><td>show active connections</td></tr>
+<tr><td>sysinfo</td><td>display system information</td></tr>
+<tr><td>clear</td><td>clear terminal output</td></tr>
+<tr><td>ver</td><td>show version info</td></tr>
+<tr><td>exit</td><td>terminate session</td></tr>
+</table>`);
+
+  } else if (cmd === 'scannetwork') {
+    await scanNetwork();
+
+  } else if (cmd === 'update') {
+    await checkUpdates();
+
+  } else if (cmd === 'whoami') {
+    printOut(
+      h('ok', 'root') + '\n' +
+      h('dim', 'uid=0(root) gid=0(root) groups=0(root),1337(artirypass),27(sudo)')
+    );
+
+  } else if (cmd === 'ifconfig') {
+    printOut(
+      h('bright', 'eth0') + h('dim', '      Link encap:Ethernet  HWaddr 00:1A:2B:3C:4D:5E\n') +
+      h('dim', '          inet addr:') + h('cyan', '192.168.1.42') +
+      h('dim', '  Bcast:192.168.1.255  Mask:255.255.255.0\n') +
+      h('dim', '          inet6 addr: fe80::21a:2bff:fe3c:4d5e/64  Scope:Link\n') +
+      h('dim', '          RX packets:48291 errors:0 dropped:0\n') +
+      h('dim', '          TX packets:31047 errors:0 dropped:0\n') +
+      h('dim', '          RX bytes:38.1 MB  TX bytes:12.4 MB\n\n') +
+      h('bright', 'lo') + h('dim', '        Link encap:Local Loopback\n') +
+      h('dim', '          inet addr:') + h('cyan', '127.0.0.1') +
+      h('dim', '  Mask:255.0.0.0\n') +
+      h('dim', '          RX bytes:1.2 MB  TX bytes:1.2 MB')
+    );
+
+  } else if (cmd === 'ps') {
+    const procs = [
+      ['1','root','S','init'],['147','root','S','artirypass-daemon'],
+      ['203','root','S','net-scanner'],['211','root','S','crypto-engine'],
+      ['398','root','R','log-daemon'],['512','root','S','auth-module'],
+      ['601','root','S','bash'],['602','root','R','ps'],
+    ];
+    let html = h('bright', '  PID   USER     STAT   CMD') + '\n' + h('dim', '─'.repeat(38)) + '\n';
+    procs.forEach(([pid, user, stat, name]) => {
+      html += h('dim', pid.padStart(5) + '  ' + user.padEnd(8) + ' ' + stat.padEnd(6) + ' ') + h('ok', name) + '\n';
+    });
+    printOut(html);
+
+  } else if (cmd === 'uptime') {
+    const hrs = Math.floor(Math.random() * 120) + 1;
+    const min = Math.floor(Math.random() * 60);
+    printOut(
+      h('ok', `up ${hrs} hours, ${min} minutes`) + '  ' +
+      h('dim', 'load avg: ') + h('cyan', '0.12, 0.08, 0.04')
+    );
+
+  } else if (cmd === 'ls') {
+    printOut(
+      h('bright', 'drwxr-xr-x') + h('dim', '  root  ') + h('cyan', 'bin/') + '\n' +
+      h('bright', 'drwxr-xr-x') + h('dim', '  root  ') + h('cyan', 'etc/') + '\n' +
+      h('bright', 'drwxr-xr-x') + h('dim', '  root  ') + h('cyan', 'logs/') + '\n' +
+      h('bright', '-rw-r--r--') + h('dim', '  root  ') + h('ok', 'config.cfg') + '\n' +
+      h('bright', '-rwxr-xr-x') + h('dim', '  root  ') + h('ok', 'artirypass.sh') + '\n' +
+      h('bright', '-rw-------') + h('dim', '  root  ') + h('warn', 'secrets.key')
+    );
+
+  } else if (cmd === 'cat') {
+    const file = args[0] || '';
+    if (file === 'config.cfg') {
+      printOut(
+        h('dim', '# artirypass config — v0.001\n') +
+        h('ok', 'HOST') + h('dim', '=192.168.1.42\n') +
+        h('ok', 'PORT') + h('dim', '=4444\n') +
+        h('ok', 'LOG_LEVEL') + h('dim', '=INFO\n') +
+        h('ok', 'SCAN_TIMEOUT') + h('dim', '=300\n') +
+        h('ok', 'MAX_THREADS') + h('dim', '=8')
+      );
+    } else if (file === 'secrets.key') {
+      printOut(h('err', 'permission denied: ') + h('dim', 'secrets.key is protected'));
+    } else if (file === 'artirypass.sh') {
+      printOut(
+        h('dim', '#!/bin/bash\n') +
+        h('dim', '# ARTIRYPASS entry script\n') +
+        h('ok', 'echo') + h('dim', ' "booting artirypass v0.001"\n') +
+        h('ok', 'source') + h('dim', ' config.cfg\n') +
+        h('ok', './bin/daemon') + h('dim', ' --start --log $LOG_LEVEL')
+      );
+    } else {
+      printOut(h('err', 'cat: ' + (file || '(no file specified)') + ': no such file or directory'));
+    }
+
+  } else if (cmd === 'ping') {
+    const host = args[0] || '127.0.0.1';
+    printOut(h('dim', `PING ${host} 56(84) bytes of data.`));
+    for (let i = 0; i < 4; i++) {
+      await delay(260);
+      const ms = 8 + Math.floor(Math.random() * 28);
+      printOut(h('dim', `64 bytes from ${host}: icmp_seq=${i+1} ttl=64 time=`) + h('cyan', ms + ' ms'));
+    }
+    printOut(h('dim', '---\n') + h('ok', '4 packets transmitted, 4 received, 0% packet loss'));
+
+  } else if (cmd === 'netstat') {
+    const conns = [
+      ['tcp','192.168.1.42:22','10.0.0.5:54210','ESTABLISHED'],
+      ['tcp','192.168.1.42:443','203.0.113.7:61042','ESTABLISHED'],
+      ['tcp','127.0.0.1:4444','127.0.0.1:4445','LISTEN'],
+      ['tcp','0.0.0.0:80','0.0.0.0:*','LISTEN'],
+      ['udp','192.168.1.42:68','0.0.0.0:*','—'],
+    ];
+    let html = h('bright', 'Proto  Local Address           Foreign Address         State') + '\n';
+    html += h('dim', '─'.repeat(60)) + '\n';
+    conns.forEach(([proto, local, foreign, state]) => {
+      const sc = state === 'ESTABLISHED' ? 'cyan' : state === 'LISTEN' ? 'ok' : 'dim';
+      html += h('dim', proto.padEnd(7) + local.padEnd(24) + foreign.padEnd(24)) + h(sc, state) + '\n';
+    });
+    printOut(html);
+
+  } else if (cmd === 'sysinfo') {
+    printOut(
+      h('bright', 'ARTIRYPASS SYSTEM INFORMATION') + '\n' +
+      h('dim', '─'.repeat(40)) + '\n' +
+      h('dim', 'Hostname  : ') + h('ok', 'artirypass') + '\n' +
+      h('dim', 'OS        : ') + h('ok', 'ArtiryOS 1.0 (Linux 5.15.0)') + '\n' +
+      h('dim', 'Arch      : ') + h('ok', 'x86_64') + '\n' +
+      h('dim', 'CPU       : ') + h('ok', 'Intel Xeon E5-2670 @ 2.60GHz x8') + '\n' +
+      h('dim', 'Memory    : ') + h('cyan', '3.1 GB / 8.0 GB used') + '\n' +
+      h('dim', 'Disk      : ') + h('cyan', '48.2 GB / 120 GB used') + '\n' +
+      h('dim', 'Uptime    : ') + h('ok', '47 hours, 22 minutes') + '\n' +
+      h('dim', 'Kernel    : ') + h('ok', '5.15.0-artirypass') + '\n' +
+      h('dim', 'Shell     : ') + h('ok', '/bin/bash 5.2.15') + '\n' +
+      h('dim', 'Terminal  : ') + h('ok', 'ARTIRYPASS v0.001')
+    );
+
+  } else if (cmd === 'ver') {
+    printOut(
+      h('bright', 'ARTIRYPASS TERMINAL') + '\n' +
+      h('dim', 'Version   : ') + h('cyan', '0.001') + '\n' +
+      h('dim', 'Build     : ') + h('cyan', '20260325-alpha') + '\n' +
+      h('dim', 'Platform  : ') + h('ok', 'linux-x86_64') + '\n' +
+      h('dim', 'Status    : ') + h('warn', 'pre-release') + '\n' +
+      h('warn', 'NOTE: this is a pre-release build — expect bugs')
+    );
+
+  } else if (cmd === 'clear') {
+    document.getElementById('history').innerHTML = '';
+
+  } else if (cmd === 'exit') {
+    printOut(h('warn', 'session terminated — connection closed.'));
+    document.getElementById('input-row').style.display = 'none';
+
+  } else {
+    printOut(
+      h('err', `command not found: ${trimmed}`) + '\n' +
+      h('dim', 'type  help  for available commands')
+    );
+  }
+
+  scroll();
+}
+
+async function boot() {
+  await typeLogo();
+  await delay(150);
+  await showBoot();
+  document.getElementById('cmd-area').style.display = 'block';
+  document.getElementById('cmd-input').focus();
+  scroll();
+}
+
+(function init() {
+  const inp = document.getElementById('cmd-input');
+  const cmdHistory = [];
+  let histIdx = -1;
+
+  inp.addEventListener('keydown', async e => {
+    if (e.key === 'Enter') {
+      const val = inp.value;
+      if (val.trim()) cmdHistory.unshift(val);
+      histIdx = -1;
+      inp.value = '';
+      await handleCmd(val);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (histIdx < cmdHistory.length - 1) { histIdx++; inp.value = cmdHistory[histIdx] || ''; }
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (histIdx > 0) { histIdx--; inp.value = cmdHistory[histIdx] || ''; }
+      else { histIdx = -1; inp.value = ''; }
+    }
+  });
+
+  document.getElementById('term').addEventListener('click', () => inp.focus());
+
+  boot();
+})();
+</script>
+</body>
+</html>
